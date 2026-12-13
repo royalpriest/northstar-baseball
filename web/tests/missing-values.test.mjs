@@ -49,11 +49,9 @@ test("bar fills and markers are only drawn when the percentile exists", async ()
 
 test("home lens cards open the matching Players lens", async () => {
   const home = await source("app/page.tsx");
+  assert.match(home, /href=\{`\/players\?lens=\$\{lens\.key\}`\} className=\{`lens-link lens-link--\$\{lens\.key\}`\}/);
   for (const lens of ["selection", "contact", "damage"]) {
-    assert.match(
-      home,
-      new RegExp(`href="/players\\?lens=${lens}" className="lens-definition lens-definition--${lens}"`),
-    );
+    assert.match(home, new RegExp(`key: "${lens}"`));
   }
-  assert.doesNotMatch(home, /href="\/players" className="lens-definition/);
+  assert.doesNotMatch(home, /href="\/players" className="lens-link/);
 });

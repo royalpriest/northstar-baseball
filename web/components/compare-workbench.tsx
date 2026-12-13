@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useState, type CSSProperties } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { HitterShape } from "@/components/broadcast/hitter-shape";
+import { lensesOf } from "@/lib/shape";
 import { browserApiBase } from "@/lib/browser-config";
 import { decimal, integer, isMissing, percentile, signed } from "@/lib/format";
 import type { CompareResponse, PlayerProfile } from "@/lib/types";
@@ -62,8 +64,17 @@ function initials(name: string) {
     .join("");
 }
 
-export function CompareWorkbench() {
-  const [players, setPlayers] = useState(["592450", "650333"]);
+const COMPARE_COLORS = ["#6f88ff", "#2cd3bc", "#ff9f45", "#f472b6"];
+
+type WorkbenchProps = {
+  initialPlayers?: string[];
+};
+
+export function CompareWorkbench({ initialPlayers }: WorkbenchProps) {
+  const preset = (initialPlayers ?? []).map((value) => value.trim()).filter(Boolean).slice(0, 4);
+  const [players, setPlayers] = useState(
+    preset.length >= 2 ? preset : preset.length === 1 ? [preset[0], ""] : ["592450", "650333"],
+  );
   const [result, setResult] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -83,9 +94,8 @@ export function CompareWorkbench() {
     setPlayers((current) => current.filter((_, playerIndex) => playerIndex !== index));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const selected = players.map((player) => player.trim()).filter(Boolean);
+  const run = useCallback(async (list: string[]) => {
+    const selected = list.map((player) => player.trim()).filter(Boolean);
 
     if (selected.length < 2) {
       setError("Add at least two player names or MLBAM IDs.");
@@ -112,7 +122,20 @@ export function CompareWorkbench() {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(players);
   }
+
+  // Players handed over from a profile or the home page compare straight away.
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (autoRan.current || preset.length < 2) return;
+    autoRan.current = true;
+    void run(players);
+  }, [players, preset.length, run]);
 
   return (
     <div className="compare-shell compare-shell--editorial">
@@ -173,6 +196,26 @@ export function CompareWorkbench() {
                 <h2>Same scale. Clear differences.</h2>
               </div>
               <span>2025 · league-relative percentiles</span>
+            </div>
+
+            <div className="compare-shape-overlay">
+              <HitterShape
+                size={320}
+                pad={24}
+                layers={result.players.map((player, index) => ({
+                  lenses: lensesOf(player),
+                  color: COMPARE_COLORS[index % COMPARE_COLORS.length],
+                }))}
+                label="Overlaid hitter shapes"
+              />
+              <ul>
+                {result.players.map((player, index) => (
+                  <li key={player.batter}>
+                    <i style={{ background: COMPARE_COLORS[index % COMPARE_COLORS.length] }} />
+                    {player.player_name}
+                  </li>
+                ))}
+              </ul>
             </div>
 
             <div

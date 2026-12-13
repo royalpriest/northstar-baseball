@@ -327,7 +327,8 @@ def create_app(
         sort_by: str = "re24_per_100_pa",
         direction: str = "desc",
         min_pa: int = Query(default=0, ge=0),
-        limit: int = Query(default=25, ge=1, le=100),
+        # High enough for the whole season field (about 400 hitters) in one call.
+        limit: int = Query(default=25, ge=1, le=500),
     ) -> dict[str, object]:
         direction_normalized = direction.strip().casefold()
         if direction_normalized not in {"asc", "desc"}:

@@ -140,6 +140,17 @@ def test_leaderboard_uses_named_metric_and_scope():
     assert items[0]["ranked_by"] == "re24_per_100_pa"
 
 
+def test_leaderboard_can_return_the_whole_season_field():
+    client = _client()
+
+    response = client.get("/api/v1/leaderboards", params={"limit": 500})
+    assert response.status_code == 200
+    assert response.json()["count"] == 3
+
+    too_many = client.get("/api/v1/leaderboards", params={"limit": 501})
+    assert too_many.status_code == 422
+
+
 def test_compare_returns_two_to_four_profiles_without_winner():
     client = _client()
 

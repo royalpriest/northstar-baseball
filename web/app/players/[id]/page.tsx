@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { LensSignature } from "@/components/lens-signature";
+import { HitterShape } from "@/components/broadcast/hitter-shape";
 import { PercentileBar } from "@/components/percentile-bar";
-import { getPlayer, NorthStarApiError } from "@/lib/api";
+import { getLeaderboard, getPlayer, NorthStarApiError } from "@/lib/api";
 import {
   decimal,
   integer,
   percentile,
+  percentileValue,
   percentRate,
   signed,
 } from "@/lib/format";
@@ -14,6 +15,33 @@ import {
   percentilePlainEnglish,
   playerInterpretation,
 } from "@/lib/interpretation";
+import {
+  HITTER_TYPES,
+  LENS_COLORS,
+  hasFullShape,
+  hitterType,
+  lensesOf,
+  playerTeam,
+  shapeDistance,
+  shapeSentence,
+} from "@/lib/shape";
+import type { PlayerSummary } from "@/lib/types";
+
+const LENSES = [
+  { key: "selection", label: "Selection" },
+  { key: "contact", label: "Contact" },
+  { key: "damage", label: "Damage" },
+] as const;
+
+// The league field gives the strips and similar shapes their context. If it
+// cannot be loaded, the profile still renders without those two sections.
+async function loadField(): Promise<PlayerSummary[]> {
+  try {
+    return (await getLeaderboard("all", "re24_per_100_pa", 500, 0)).items;
+  } catch {
+    return [];
+  }
+}
 
 export const dynamic = "force-dynamic";
 
@@ -34,51 +62,98 @@ export default async function PlayerPage({ params }: Props) {
     throw error;
   }
 
+  const field = await loadField();
   const place = [player.birth_city, player.birth_state_province, player.birth_country]
     .filter(Boolean)
     .join(", ");
   const interpretation = playerInterpretation(player);
+  const lenses = lensesOf(player);
+  const type = hitterType(lenses);
+  const meta = type ? HITTER_TYPES[type] : null;
+  const color = meta?.color ?? "#6f88ff";
+  const similar = hasFullShape(lenses)
+    ? field
+        .filter((other) => other.batter !== player.batter)
+        .map((other) => ({ other, distance: shapeDistance(lenses, lensesOf(other)) }))
+        .filter(({ distance }) => Number.isFinite(distance))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 4)
+    : [];
 
   return (
     <div className="page-shell page-shell--narrow editorial-profile">
-      <section className="editorial-profile__masthead">
-        <div className="editorial-profile__identity">
-          <span className="eyebrow">NorthStar hitter profile · 2025</span>
-          <h1>{player.player_name}</h1>
-          <div className="editorial-profile__meta">
-            <span>{player.primary_team_2025 ?? "MLB"}</span>
-            <span>{integer(player.season_plate_appearances)} PA</span>
-            <span>MLBAM {player.batter}</span>
-            {player.canadian_born ? <span>Canadian-born</span> : null}
+      <section className="bc-profile-hero" style={{ "--glow": `${color}40` } as React.CSSProperties}>
+        <div className="bc-profile-hero__copy">
+          <span className="kick">
+            <span className="kick__bar" />
+            Hitter profile · 2025
+          </span>
+          <h1 className="on-deck__name">
+            <span className="on-deck__first">{player.player_name.split(" ")[0]}</span>
+            <span className="on-deck__last">{player.player_name.split(" ").slice(1).join(" ") || player.player_name}</span>
+          </h1>
+          <div className="tag-row">
+            {meta ? (
+              <span className="tag" style={{ color, borderColor: `${color}55`, background: `${color}22` }}>
+                <i style={{ background: color }} />
+                {meta.label}
+              </span>
+            ) : null}
+            <span className="tag">{playerTeam(player)}</span>
+            <span className="tag">{integer(player.season_plate_appearances)} PA</span>
+            {player.canadian_born ? <span className="tag">Canadian-born</span> : null}
           </div>
+          <p className="on-deck__blurb">{shapeSentence(lenses)}</p>
           {place ? <p className="editorial-profile__place">Born {place}</p> : null}
+          <div className="cta-row">
+            <Link className="bc-button bc-button--primary" href={`/compare?player=${player.batter}`}>
+              Compare him →
+            </Link>
+            <Link className="bc-button" href="/how-it-works">
+              How the lenses work
+            </Link>
+          </div>
         </div>
-
-        <div className="editorial-profile__season">
-          <span>2025</span>
-          <small>MLB hitter profile</small>
+        <div className="bc-profile-hero__stage">
+          <HitterShape layers={[{ lenses, color }]} size={360} pad={30} glow label={`${player.player_name} hitter shape`} />
         </div>
       </section>
 
-      <section className="profile-lens-stage">
-        <div className="profile-lens-stage__intro">
-          <span className="eyebrow">Three-lens signature</span>
-          <h2>The shape of the hitter.</h2>
-          <p>
-            League-relative percentiles show where this player sits on each
-            NorthStar lens. The midpoint marker is the 50th percentile.
-          </p>
+      <section className="bc-panel profile-lens-strips">
+        <div className="bc-heading">
+          <div>
+            <span className="kick"><span className="kick__bar" />Against the league</span>
+            <h2>Where he sits.</h2>
+          </div>
+          <p>Each faint dot is another hitter. The dashed line is league average (50).</p>
         </div>
-
-        <LensSignature
-          className="lens-signature--hero"
-          selection={player.selection_context_percentile}
-          contact={player.contact_context_percentile}
-          damage={player.damage_context_percentile}
-          selectionDetail={`${signed(player.shrunk_centered_per_100, 2)} value / 100`}
-          contactDetail={`${signed(player.contact_above_expected_per_100_swings, 2)} pp / 100 swings`}
-          damageDetail={`${signed(player.damage_xwoba_points_above_expected, 2)} xwOBA pts`}
-        />
+        <div className="lens-strips">
+          {LENSES.map((lens) => {
+            const value = lenses[lens.key];
+            return (
+              <div className="lens-strip" key={lens.key}>
+                <b>{lens.label}</b>
+                <div className="lens-strip__track" aria-hidden="true">
+                  {field.map((other) => {
+                    const otherValue = lensesOf(other)[lens.key];
+                    return otherValue == null ? null : (
+                      <span key={other.batter} className="lens-strip__dot" style={{ left: `${otherValue}%` }} />
+                    );
+                  })}
+                  {value != null ? (
+                    <span className="lens-strip__me" style={{ left: `${value}%`, background: LENS_COLORS[lens.key] }} />
+                  ) : null}
+                </div>
+                <em style={{ color: LENS_COLORS[lens.key] }}>{percentileValue(value)}</em>
+              </div>
+            );
+          })}
+        </div>
+        <p className="profile-lens-strips__details">
+          Selection {signed(player.shrunk_centered_per_100, 2)} value / 100 · Contact{" "}
+          {signed(player.contact_above_expected_per_100_swings, 2)} pp / 100 swings · Damage{" "}
+          {signed(player.damage_xwoba_points_above_expected, 2)} xwOBA pts
+        </p>
       </section>
 
       <section className="profile-reading profile-reading--editorial">
@@ -244,6 +319,40 @@ export default async function PlayerPage({ params }: Props) {
           />
         </article>
       </section>
+
+      {similar.length ? (
+        <section className="bc-section">
+          <div className="bc-heading">
+            <div>
+              <span className="kick"><span className="kick__bar" />Similar shapes</span>
+              <h2>Hitters built like him.</h2>
+            </div>
+            <p>The closest three-lens profiles in the league this season.</p>
+          </div>
+          <div className="similar-shapes">
+            {similar.map(({ other }) => {
+              const otherLenses = lensesOf(other);
+              const otherType = hitterType(otherLenses);
+              const otherColor = otherType ? HITTER_TYPES[otherType].color : "#7c8494";
+              return (
+                <Link href={`/players/${other.batter}`} className="similar-shape" key={other.batter}>
+                  <HitterShape
+                    size={120}
+                    pad={8}
+                    layers={[
+                      { lenses, color: "rgba(255,255,255,0.35)" },
+                      { lenses: otherLenses, color: otherColor },
+                    ]}
+                    label={`${other.player_name} shape against ${player.player_name}`}
+                  />
+                  <b>{other.player_name}</b>
+                  <span>{playerTeam(other)} · {otherType ? HITTER_TYPES[otherType].label : "Partial"}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <div className="profile-disclaimer profile-disclaimer--editorial">
         <span className="status-dot" />
