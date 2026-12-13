@@ -1,190 +1,172 @@
 import Link from "next/link";
-import { LensSignature } from "@/components/lens-signature";
-import { PlayerRow } from "@/components/player-row";
-import { SearchBox } from "@/components/search-box";
-import { getLeaderboard, getMeta, getTeamPlayers } from "@/lib/api";
-import { percentile } from "@/lib/format";
+import { DugoutCard } from "@/components/broadcast/dugout-card";
+import { HitterField } from "@/components/broadcast/hitter-field";
+import { HitterShape } from "@/components/broadcast/hitter-shape";
+import { OnDeck } from "@/components/broadcast/on-deck";
+import { getLeaderboard, getTeamPlayers } from "@/lib/api";
+import { percentileValue } from "@/lib/format";
+import { HITTER_TYPES, LENS_COLORS, type HitterType, hitterType, lensesOf, playerPa } from "@/lib/shape";
+import type { PlayerSummary } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
+// Rotate through strong seasons while showing more than one kind of hitter.
+function pickFeatured(players: PlayerSummary[], count = 8): PlayerSummary[] {
+  const perType: Partial<Record<HitterType, number>> = {};
+  const picked: PlayerSummary[] = [];
+  const ranked = players
+    .filter((player) => (playerPa(player) ?? 0) >= 400 && player.re24_per_100_pa != null)
+    .sort((a, b) => (b.re24_per_100_pa ?? 0) - (a.re24_per_100_pa ?? 0));
+  for (const player of ranked) {
+    const type = hitterType(lensesOf(player));
+    if (!type) continue;
+    if ((perType[type] ?? 0) >= 3) continue;
+    perType[type] = (perType[type] ?? 0) + 1;
+    picked.push(player);
+    if (picked.length === count) break;
+  }
+  return picked;
+}
+
+function bestOfType(players: PlayerSummary[], type: HitterType) {
+  return players
+    .filter((player) => hitterType(lensesOf(player)) === type && (playerPa(player) ?? 0) >= 400)
+    .sort((a, b) => (b.re24_per_100_pa ?? -99) - (a.re24_per_100_pa ?? -99))[0];
+}
+
+const LENS_LINKS = [
+  { key: "selection", label: "Selection", question: "Did he swing at the pitches worth swinging at?" },
+  { key: "contact", label: "Contact", question: "When he swung, did the bat find the ball?" },
+  { key: "damage", label: "Damage", question: "When he connected, how much damage did it do?" },
+] as const;
+
 export default async function HomePage() {
-  const [meta, canadian, toronto, damage] = await Promise.all([
-    getMeta(),
-    getLeaderboard("canadian", "re24_per_100_pa", 4),
-    getTeamPlayers("TOR", 5),
-    getLeaderboard("all", "damage_context_percentile", 4, 300),
+  const [all, toronto] = await Promise.all([
+    getLeaderboard("all", "re24_per_100_pa", 500, 0),
+    getTeamPlayers("TOR", 100),
   ]);
 
-  const featured = damage.items[0];
+  const players = all.items;
+  const featured = pickFeatured(players);
+  const slugger = bestOfType(players, "slugger");
+  const contact = bestOfType(players, "contact");
+  const dugout = toronto.items
+    .filter((player) => player.primary_team_2025 === "TOR")
+    .sort((a, b) => (playerPa(b) ?? 0) - (playerPa(a) ?? 0))
+    .slice(0, 4);
 
   return (
-    <div className="page-shell editorial-home">
-      <section className="editorial-hero">
-        <div className="editorial-hero__intro">
-          <span className="kicker">NorthStar · 2025 MLB</span>
-          <h1>
-            A different way
-            <br />
-            <em>to read hitting.</em>
-          </h1>
-          <p>
-            Separate what a hitter chose, what he connected with, and what that
-            contact became. NorthStar keeps those three questions independent
-            instead of collapsing them into one grade.
-          </p>
-          <SearchBox placeholder="Search Judge, Arráez, Guerrero, or MLBAM ID…" />
-          <div className="editorial-hero__notes">
-            <span>{meta.players} hitters</span>
-            <span>League-relative context</span>
-            <span>{meta.storage_backend === "postgresql" ? "PostgreSQL" : "Research snapshot"}</span>
-            <span>No composite score</span>
-          </div>
-        </div>
+    <div className="broadcast-home">
+      <OnDeck players={featured} />
 
-        {featured ? (
-          <Link href={`/players/${featured.batter}`} className="featured-profile">
-            <div className="featured-profile__topline">
-              <span>Featured profile</span>
-              <span>{featured.primary_team_2025 ?? "MLB"} · 2025</span>
-            </div>
-            <div className="featured-profile__identity">
-              <div>
-                <strong>{featured.player_name}</strong>
-                <span>Three lenses, one hitter shape</span>
-              </div>
-              <span className="featured-profile__arrow">↗</span>
-            </div>
-            <LensSignature
-              selection={featured.selection_context_percentile}
-              contact={featured.contact_context_percentile}
-              damage={featured.damage_context_percentile}
-            />
-            <div className="featured-profile__footer">
-              <span>Damage context</span>
-              <strong>{percentile(featured.damage_context_percentile)}</strong>
-            </div>
-          </Link>
-        ) : null}
-      </section>
-
-      <section className="editorial-section editorial-section--model">
-        <div className="editorial-section__intro">
-          <span className="eyebrow">The model</span>
-          <h2>Three questions. Kept separate on purpose.</h2>
-          <p>
-            Each lens measures a different part of the plate appearance. The
-            separation is the point: strong damage does not erase weak contact,
-            and elite contact does not automatically imply elite decisions.
-          </p>
-        </div>
-
-        <div className="lens-definition-list">
-          <Link href="/players?lens=selection" className="lens-definition lens-definition--selection">
-            <span className="lens-definition__index">01</span>
-            <div>
-              <strong>Selection</strong>
-              <p>Was the swing or take valuable given pitch and game context?</p>
-            </div>
-            <span className="lens-definition__mark">Decision quality ↗</span>
-          </Link>
-          <Link href="/players?lens=contact" className="lens-definition lens-definition--contact">
-            <span className="lens-definition__index">02</span>
-            <div>
-              <strong>Contact</strong>
-              <p>Did the hitter make contact relative to the difficulty of the swings he took?</p>
-            </div>
-            <span className="lens-definition__mark">Bat-to-ball ↗</span>
-          </Link>
-          <Link href="/players?lens=damage" className="lens-definition lens-definition--damage">
-            <span className="lens-definition__index">03</span>
-            <div>
-              <strong>Damage</strong>
-              <p>How much contact quality did the hitter create relative to opportunity?</p>
-            </div>
-            <span className="lens-definition__mark">Impact ↗</span>
-          </Link>
-        </div>
-      </section>
-
-      <section className="editorial-section">
-        <div className="editorial-section__heading">
+      <section className="bc-section">
+        <div className="bc-heading">
           <div>
-            <span className="eyebrow">Inside the season</span>
-            <h2>Read the dataset, not a leaderboard alone.</h2>
+            <span className="kick"><span className="kick__bar" />Three lenses</span>
+            <h2>Three questions.<br />One shape.</h2>
           </div>
-          <Link href="/compare" className="link-arrow">
-            Open comparison ↗
-          </Link>
+          <p>Every hitter gets a league percentile on each lens. 50 is average. Put the three together and you see how he wins.</p>
         </div>
-
-        <div className="editorial-duo">
-          <article className="editorial-list">
-            <div className="editorial-list__head">
-              <div>
-                <span>Canadian-born</span>
-                <strong>RE24 / 100 PA</strong>
-              </div>
-              <Link href="/canada">Canada view ↗</Link>
-            </div>
-            {canadian.items.map((player) => (
-              <PlayerRow key={player.batter} player={player} rank={player.rank} />
-            ))}
-          </article>
-
-          <article className="editorial-list">
-            <div className="editorial-list__head">
-              <div>
-                <span>Toronto</span>
-                <strong>2025 exposure</strong>
-              </div>
-              <Link href="/blue-jays">Blue Jays view ↗</Link>
-            </div>
-            {toronto.items.map((player, index) => (
-              <PlayerRow key={player.batter} player={player} rank={index + 1} />
-            ))}
-          </article>
-        </div>
-      </section>
-
-      <section className="editorial-section editorial-section--leaders">
-        <div className="editorial-section__intro editorial-section__intro--wide">
-          <span className="eyebrow">Damage context</span>
-          <h2>Impact after accounting for the opportunity.</h2>
-          <p>
-            These are not “best hitter” rankings. They show where contact
-            quality most exceeded NorthStar&apos;s modeled expectation in the
-            available 2025 sample.
-          </p>
-        </div>
-
-        <div className="editorial-rank">
-          {damage.items.map((player, index) => (
-            <Link href={`/players/${player.batter}`} className="editorial-rank__row" key={player.batter}>
-              <span className="editorial-rank__number">{String(index + 1).padStart(2, "0")}</span>
-              <div className="editorial-rank__identity">
-                <strong>{player.player_name}</strong>
-                <span>{player.primary_team_2025 ?? "MLB"}</span>
-              </div>
-              <LensSignature
-                compact
-                selection={player.selection_context_percentile}
-                contact={player.contact_context_percentile}
-                damage={player.damage_context_percentile}
-              />
-              <div className="editorial-rank__metric">
-                <strong>{percentile(player.damage_context_percentile)}</strong>
-                <span>Damage</span>
-              </div>
+        <div className="lens-links">
+          {LENS_LINKS.map((lens) => (
+            <Link href={`/players?lens=${lens.key}`} className={`lens-link lens-link--${lens.key}`} key={lens.key}>
+              <i style={{ background: LENS_COLORS[lens.key] }} />
+              <b>{lens.label}</b>
+              <span>{lens.question}</span>
+              <em>See the leaders →</em>
             </Link>
           ))}
         </div>
       </section>
 
-      <footer className="footer-note editorial-footer">
-        NorthStar contextual axes are descriptive diagnostics from the validated
-        2025 research pipeline. They are not a composite player rating or a
-        standalone predictive-skill claim.
-      </footer>
+      <section className="bc-section">
+        <div className="bc-heading">
+          <div>
+            <span className="kick"><span className="kick__bar" />The field</span>
+            <h2>Every hitter.<br />One picture.</h2>
+          </div>
+          <p>Across: contact. Up: damage. Click any dot to open that hitter.</p>
+        </div>
+        <div className="bc-panel">
+          <HitterField players={players} />
+        </div>
+      </section>
+
+      {slugger && contact ? (
+        <section className="bc-section">
+          <div className="bc-heading">
+            <div>
+              <span className="kick"><span className="kick__bar" />Head to head</span>
+              <h2>Same scale.<br />Clear differences.</h2>
+            </div>
+            <p>Two of the season&apos;s best, built completely differently.</p>
+          </div>
+          <div className="bc-panel head-to-head">
+            <HitterShape
+              size={300}
+              pad={22}
+              layers={[
+                { lenses: lensesOf(slugger), color: HITTER_TYPES.slugger.color },
+                { lenses: lensesOf(contact), color: HITTER_TYPES.contact.color },
+              ]}
+              label={`${slugger.player_name} and ${contact.player_name} overlaid`}
+            />
+            <div className="head-to-head__rows">
+              {LENS_LINKS.map((lens) => {
+                const field = `${lens.key}_context_percentile` as const;
+                return (
+                  <div className="head-to-head__row" key={lens.key}>
+                    <b>{lens.label}</b>
+                    {[slugger, contact].map((player, index) => {
+                      const value = player[field] as number | null | undefined;
+                      const color = index === 0 ? HITTER_TYPES.slugger.color : HITTER_TYPES.contact.color;
+                      return (
+                        <div className="head-to-head__bar" key={player.batter}>
+                          <span className="head-to-head__track">
+                            {value != null ? <i style={{ width: `${Math.max(2, value)}%`, background: color }} /> : null}
+                          </span>
+                          <em style={{ color }}>{percentileValue(value)}</em>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+              <div className="head-to-head__legend">
+                <span><i style={{ background: HITTER_TYPES.slugger.color }} />{slugger.player_name}</span>
+                <span><i style={{ background: HITTER_TYPES.contact.color }} />{contact.player_name}</span>
+              </div>
+              <Link className="bc-button" href={`/compare?player=${slugger.batter}&player=${contact.batter}`}>
+                Build your own comparison →
+              </Link>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {dugout.length ? (
+        <section className="bc-section">
+          <div className="bc-heading">
+            <div>
+              <span className="kick"><span className="kick__bar" />Toronto Blue Jays</span>
+              <h2>The dugout.</h2>
+            </div>
+            <p>
+              Tap a card to flip it. <Link href="/blue-jays" className="text-link">Full Blue Jays view →</Link>
+            </p>
+          </div>
+          <div className="dugout">
+            {dugout.map((player, index) => (
+              <DugoutCard key={player.batter} player={player} order={index + 1} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <p className="bc-footnote">
+        NorthStar lenses are descriptive diagnostics from the validated 2025 research pipeline. Hitter types only
+        name the shape of a profile; they are not a composite rating.
+      </p>
     </div>
   );
 }

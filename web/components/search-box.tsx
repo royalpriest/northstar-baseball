@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { browserApiBase } from "@/lib/browser-config";
 import type { PlayerListResponse, PlayerSummary } from "@/lib/types";
@@ -9,12 +9,16 @@ import type { PlayerListResponse, PlayerSummary } from "@/lib/types";
 type Props = {
   compact?: boolean;
   placeholder?: string;
+  /** Only one search box per page should own the Ctrl/Cmd K shortcut. */
+  hotkey?: boolean;
 };
 
 export function SearchBox({
   compact = false,
   placeholder = "Search first/last name or MLBAM ID…",
+  hotkey = false,
 }: Props) {
+  const listId = useId();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlayerSummary[]>([]);
   const [resultQuery, setResultQuery] = useState("");
@@ -24,6 +28,7 @@ export function SearchBox({
   const normalized = useMemo(() => query.trim(), [query]);
 
   useEffect(() => {
+    if (!hotkey) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -32,7 +37,7 @@ export function SearchBox({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [hotkey]);
 
   useEffect(() => {
     if (normalized.length < 2) {
@@ -94,17 +99,17 @@ export function SearchBox({
           autoComplete="off"
           role="combobox"
           aria-expanded={normalized.length >= 2}
-          aria-controls="player-search-results"
+          aria-controls={listId}
           aria-autocomplete="list"
           aria-haspopup="listbox"
         />
-        <kbd>Ctrl K</kbd>
+        {hotkey ? <kbd>Ctrl K</kbd> : null}
       </form>
 
       {normalized.length >= 2 ? (
         <div
           className="search-results"
-          id="player-search-results"
+          id={listId}
           role="listbox"
           aria-label="Player search results"
         >

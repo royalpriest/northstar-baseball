@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BrandMark } from "@/components/brand-mark";
+import { SearchBox } from "@/components/search-box";
 
 const links = [
+  { href: "/", label: "Home" },
   { href: "/players", label: "Players" },
+  { href: "/compare", label: "Compare" },
   { href: "/blue-jays", label: "Blue Jays" },
   { href: "/canada", label: "Canada" },
-  { href: "/compare", label: "Compare" },
   { href: "/how-it-works", label: "Guide" },
 ];
 
@@ -45,9 +47,8 @@ export function Nav() {
           })}
         </nav>
 
-        <div className="site-nav__status" title="2025 dataset" aria-label="2025 dataset active">
-          <span className="status-dot" aria-hidden="true" />
-          <span>2025</span>
+        <div className="site-nav__search">
+          <SearchBox compact hotkey placeholder="Search hitters…" />
         </div>
       </div>
     </header>

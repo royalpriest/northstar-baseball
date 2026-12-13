@@ -1,6 +1,13 @@
 import { CompareWorkbench } from "@/components/compare-workbench";
 
-export default function ComparePage() {
+type Props = {
+  searchParams: Promise<{ player?: string | string[] }>;
+};
+
+export default async function ComparePage({ searchParams }: Props) {
+  const { player } = await searchParams;
+  const initialPlayers = player === undefined ? [] : Array.isArray(player) ? player : [player];
+
   return (
     <div className="page-shell page-shell--narrow compare-page--editorial">
       <section className="compare-masthead">
@@ -24,7 +31,7 @@ export default function ComparePage() {
         </div>
       </section>
 
-      <CompareWorkbench />
+      <CompareWorkbench initialPlayers={initialPlayers} />
     </div>
   );
 }
