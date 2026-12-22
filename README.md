@@ -8,7 +8,7 @@ compare two to four hitters side by side.
 
 **Live site:** https://northstar-baseball.vercel.app
 
-![The NorthStar home page with Aaron Judge's three-lens profile](docs/home.png)
+![The NorthStar home page with Aaron Judge on deck: his hitter shape, lens scores and season stats](docs/home.png)
 
 ## Key result
 
